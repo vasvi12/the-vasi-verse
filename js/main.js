@@ -13,6 +13,44 @@
     el.textContent = new Date().getFullYear();
   });
 
+  /* Force-download links (Resume) — the plain `download` attribute is
+     unreliable on mobile browsers for types they know how to preview, PDF
+     chief among them: mobile Safari in particular tends to just open the
+     file inline instead of saving it, `download` attribute or not, because
+     it decides how to handle the response by its MIME type. Fetching the
+     file ourselves and re-wrapping it as a generic binary blob before
+     handing it to a temporary <a download> is the standard fix — it stops
+     the browser from recognizing the response as "a PDF to preview" and
+     makes it treat it as a file to save instead. If the fetch fails for any
+     reason, the link still falls back to its normal href/target, so this
+     can only make the download more reliable, never less. */
+  document.querySelectorAll('a[download]').forEach(function (link) {
+    link.addEventListener('click', function (event) {
+      var url = link.getAttribute('href');
+      var filename = link.getAttribute('download') || url.split('/').pop();
+      event.preventDefault();
+      fetch(url)
+        .then(function (response) {
+          if (!response.ok) throw new Error('Download request failed: ' + response.status);
+          return response.blob();
+        })
+        .then(function (originalBlob) {
+          var blob = new Blob([originalBlob], { type: 'application/octet-stream' });
+          var blobUrl = URL.createObjectURL(blob);
+          var tempLink = document.createElement('a');
+          tempLink.href = blobUrl;
+          tempLink.download = filename;
+          document.body.appendChild(tempLink);
+          tempLink.click();
+          tempLink.remove();
+          setTimeout(function () { URL.revokeObjectURL(blobUrl); }, 1000);
+        })
+        .catch(function () {
+          window.location.href = url;
+        });
+    });
+  });
+
   /* Unified scroll updater — nav background state + the home hero's
      scroll-out (--hero-scroll custom property, read by CSS). One passive,
      rAF-batched listener instead of several, so mobile scroll stays cheap.
